@@ -36,8 +36,8 @@ ends, and so on. The actual alignment is ignored.
 Note that the number of paths grows exponentially with problems size.
 The result may be approximate when windowing functions are used.
 
-If ``debug=True``, a matrix used for the computation is returned instead
-of the final result.
+If ``debug=True``, the full matrix of Python integer counts is returned
+instead of the final result.
 
 Parameters
 ----------
@@ -64,47 +64,39 @@ Examples
     # ENDIMPORT
     N = d.N
     M = d.M
-    m = numpy.full((N, M), numpy.nan)
-
-    if d.openBegin:
-        m[0, :] = 1.0
-    else:
-        m[0, 0] = 1.0
-
-    dir = d.stepPattern
-    npats = dir.get_n_patterns()
-    # nsteps = dir.get_n_rows()
-    deltas = dir._mkDirDeltas()
+    deltas = d.stepPattern._mkDirDeltas().tolist()
+    # Path counts quickly exceed both float precision and fixed-width integers.
+    # Unless the caller needs the whole matrix, retain only reachable rows.
+    rows = N if debug else min(N, 1 + max(di for di, dj in deltas))
+    m = numpy.empty((rows, M), dtype=object)
 
     wf = d.windowFunction
 
     for ii in range(N):
+        row = m[ii % rows]
         for jj in range(M):
-            if numpy.isfinite(m[ii, jj]):
+            if ii == 0 and (jj == 0 or d.openBegin):
+                row[jj] = 1
                 continue
 
             if not wf(ii, jj,
                       query_size=N,
                       reference_size=M,
                       **d.windowArgs):
-                m[ii, jj] = 0
+                row[jj] = 0
                 continue
 
-            np = 0
-            for k in range(npats):
-                ni = ii - deltas[k, 0]
-                nj = jj - deltas[k, 1]
+            count = 0
+            for di, dj in deltas:
+                ni = ii - di
+                nj = jj - dj
 
                 if ni >= 0 and nj >= 0:
-                    np += m[ni, nj]
+                    count += m[ni % rows, nj]
 
-            m[ii, jj] = np
+            row[jj] = count
 
     if debug:
         return m
 
-    if d.openEnd:
-        r = numpy.sum(m[-1,])
-    else:
-        r = m[-1, -1]
-    return int(r)
+    return sum(row) if d.openEnd else row[-1]
